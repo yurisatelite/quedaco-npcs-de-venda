@@ -52,3 +52,9 @@ test('o usuário do pedido é o remetente do socket, não o que está escrito no
   assert.throws(()=>requestUser(users,{user:'u1'},undefined),/Remetente desconhecido/);
   assert.throws(()=>requestUser(users,{},'u9'),/não encontrado/);
 });
+
+test('o clique no token deixa outros módulos assumirem a abertura da loja (preOpen)',async()=>{
+  const main=await readFile(new URL('../src/main.mjs',import.meta.url),'utf8');
+  assert.match(main,/Hooks\.call\(`\$\{ID\}\.preOpen`,actor\)===false\)return/);
+  assert.ok(main.indexOf('preOpen')<main.indexOf('openShop(actor);}catch(error)'),'a pergunta vem antes de abrir');
+});

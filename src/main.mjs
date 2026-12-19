@@ -75,6 +75,8 @@ let unbindTokenShop=()=>{};
 Hooks.on('canvasReady',canvas=>{
   unbindTokenShop();
   if(game.system.id==='skyfall')unbindTokenShop=bindTokenShop(canvas,game.user,actor=>{
+    // Outros módulos (QUEDAÇO: conversa antes da loja) podem assumir o clique devolvendo false.
+    if(Hooks.call(`${ID}.preOpen`,actor)===false)return;
     try{openShop(actor);}catch(error){notifyError(error);}
   });
 });
