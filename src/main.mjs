@@ -1,4 +1,4 @@
-import {ID,shop,hydrateShop,goods,integer,price,money,assertAccess,transact} from './trade.mjs';
+import {ID,shop,hydrateShop,goods,integer,price,money,assertAccess,transact,buyerCandidates,requestUser} from './trade.mjs';
 import {bindTokenShop} from './token-shop.mjs';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const channel=`module.${ID}`;let queue=Promise.resolve();const processed=new Set();
@@ -21,10 +21,7 @@ async function configure(actor){
     {action:'save',label:'Salvar',default:true,callback:async(_event,_button,d)=>{try{const root=d.element;const data={...s,enabled:root.querySelector('[name=enabled]').checked,public:root.querySelector('[name=public]').checked,markup:Number(root.querySelector('[name=markup]').value),buyRate:Number(root.querySelector('[name=buyRate]').value),note:root.querySelector('[name=note]').value};price(1,data.markup);price(1,data.buyRate);await actor.setFlag(ID,'shop',data);if(data.enabled)openShop(actor);}catch(e){notifyError(e);}}},
     {action:'cancel',label:'Fechar'}]);
 }
-function buyerList(merchant){
-  const own=game.user?.character;
-  return [...new Map([...game.actors,...(own?[own]:[])].filter(a=>a.uuid!==merchant.uuid&&a.system?.currency&&a.testUserPermission(game.user,'OWNER')).map(a=>[a.uuid,a])).values()];
-}
+function buyerList(merchant){return buyerCandidates(game.actors,merchant,game.user);}
 export async function openShop(actor,mode='buy',buyerId=''){
   const s=await hydrateShop(actor);if(!s.enabled||(!s.public&&!game.user.isGM))return ui.notifications.warn('Loja fechada.');
   const buyers=buyerList(actor),buyer=buyers.find(a=>a.id===buyerId)??buyers[0];
@@ -54,13 +51,13 @@ function editStock(actor){
 async function requestTrade(merchant,buyer,request){
   if(!buyer)throw Error('Escolha um personagem.');if(!gm())throw Error('A Mestra precisa estar conectada.');
   const payload={...request,id:foundry.utils.randomID(),merchant:merchant.uuid,buyer:buyer.uuid,user:game.user.id};
-  if(game.user.isGM)await handle(payload);else {game.socket.emit(channel,payload);ui.notifications.info('Pedido enviado à Mestra.');}
+  if(game.user.isGM)await handle(payload,game.user.id);else {game.socket.emit(channel,payload);ui.notifications.info('Pedido enviado à Mestra.');}
 }
-async function handle(p){
+async function handle(p,senderId){
   if(gm()?.id!==game.user.id||!p?.id||processed.has(p.id))return;
   processed.add(p.id);if(processed.size>2000)processed.delete(processed.values().next().value);
   queue=queue.then(async()=>{try{
-    const merchant=await fromUuid(p.merchant),buyer=await fromUuid(p.buyer),user=game.users.get(p.user);if(!user)throw Error('Usuário não encontrado.');const s=await hydrateShop(merchant);assertAccess(merchant,buyer,user);
+    const merchant=await fromUuid(p.merchant),buyer=await fromUuid(p.buyer),user=requestUser(game.users,p,senderId);const s=await hydrateShop(merchant);assertAccess(merchant,buyer,user);
     if(!Array.isArray(p.lines)||!p.lines.length||p.lines.length>100)throw Error('Pedido inválido.');
     const details=p.lines.map(l=>{const entry=p.kind==='buy'?s.stock.find(e=>e.id===l.id):buyer.items.get(l.id);if(!entry)throw Error('Item indisponível.');return `${esc(entry.source?.name??entry.name)} × ${integer(l.qty,1)} — T$ ${price(entry.price??entry.system?.price,p.kind==='buy'?s.markup:s.buyRate)*l.qty}`;}).join('<br>');
     const result=await transact(merchant,buyer,user,{...p,stock:s.stock});
@@ -82,7 +79,7 @@ Hooks.on('canvasReady',canvas=>{
   });
 });
 Hooks.on('canvasTearDown',()=>{unbindTokenShop();unbindTokenShop=()=>{};});
-Hooks.once('ready',()=>{if(game.system.id!=='skyfall')return;game.socket.on(channel,p=>{if(game.user.isGM)void handle(p);});const module=game.modules.get(ID);
+Hooks.once('ready',()=>{if(game.system.id!=='skyfall')return;game.socket.on(channel,(p,senderId)=>{if(game.user.isGM)void handle(p,senderId);});const module=game.modules.get(ID);
   // Protocolo de Integração QUEDAÇO v1. `open()` abre a loja do NPC (argumento) ou do token selecionado.
   const open=target=>{
     const actor=typeof target==='string'?game.actors.get(target):target?.documentName==='Actor'?target:canvas?.tokens?.controlled?.[0]?.actor;

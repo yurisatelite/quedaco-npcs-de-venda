@@ -88,3 +88,19 @@ export async function transact(merchant,buyer,user,request){
   }
   return {total,after};
 }
+
+/** Personagens que o usuário pode usar para comprar ou vender. A Mestra é dona de TODAS as fichas
+ *  do mundo; sem filtro, a lista traria mais de mil NPCs. Para ela, só entram fichas com dono jogador
+ *  (e a própria ficha dela, se tiver). Jogador: as fichas que ele possui. */
+export function buyerCandidates(actors,merchant,user){
+  const list=[...new Map([...(actors??[]),...(user?.character?[user.character]:[])].filter(a=>a?.uuid!==merchant?.uuid&&a?.system?.currency&&a.testUserPermission?.(user,'OWNER')).map(a=>[a.uuid,a])).values()];
+  return user?.isGM?list.filter(a=>a.hasPlayerOwner||a.uuid===user.character?.uuid):list;
+}
+
+/** Quem pediu é quem o servidor diz que mandou o socket, nunca o `user` escrito no pedido. */
+export function requestUser(users,payload,senderId){
+  if(!senderId)throw Error('Remetente desconhecido.');
+  const user=users?.get?.(senderId);if(!user)throw Error('Usuário não encontrado.');
+  if(payload?.user!==undefined&&payload.user!==senderId)throw Error('Pedido com remetente diferente do usuário informado.');
+  return user;
+}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ID,wallet,money,transact,hydrateShop} from '../src/trade.mjs';
+import {ID,wallet,money,transact,hydrateShop,buyerCandidates,requestUser} from '../src/trade.mjs';
 function fixture(){let sequence=0;const merchant={uuid:'Actor.m',flags:{[ID]:{shop:{enabled:true,public:true,markup:1,buyRate:.5,stock:[{id:'a',price:10,qty:3,source:{name:'Arma',type:'weapon',system:{price:10,quantity:1}}}]}}},async update(p){this.flags[ID].shop.stock=p[`flags.${ID}.shop.stock`];}};const buyer={uuid:'Actor.b',system:{currency:wallet(100)},items:new Map(),testUserPermission:()=>true,async update(p){this.system.currency=p['system.currency'];},async createEmbeddedDocuments(_t,sources){return sources.map(s=>{const item={...s,id:s._id??String(++sequence),uuid:'Item.'+sequence,toObject(){return {...s,_id:this.id};}};this.items.set(item.id,item);return item;});},async deleteEmbeddedDocuments(_t,ids){ids.forEach(id=>this.items.delete(id));},async updateEmbeddedDocuments(_t,updates){for(const u of updates)this.items.get(u._id).system.quantity=u['system.quantity'];}};return {merchant,buyer,user:{isGM:false}};}
 test('moedas e conversões',()=>{for(const n of [0,9,10,999,1000,5432])assert.equal(money(wallet(n)),n);assert.throws(()=>wallet(-1));});
 test('compra debita, entrega e reduz estoque',async()=>{const f=fixture();await transact(f.merchant,f.buyer,f.user,{kind:'buy',lines:[{id:'a',qty:2}]});assert.equal(money(f.buyer.system.currency),80);assert.equal(f.buyer.items.size,1);assert.equal(f.merchant.flags[ID].shop.stock[0].qty,1);});
@@ -29,4 +29,26 @@ test('publica o descritor do protocolo QUEDAÇO v1 sem expor dados privados',asy
   assert.doesNotMatch(main,/getStatus:[^\n]*stock/);
   assert.equal(manifest.id,'quedaco-npcs-de-venda');assert.match(manifest.title,/^QUEDAÇO - /);
   assert.doesNotMatch(main,/DialogV2\.confirm/);
+});
+
+test('Mestra só escolhe fichas de jogador para comprar; jogador, as próprias',()=>{
+  const dono=name=>({uuid:`Actor.${name}`,name,system:{currency:{}},hasPlayerOwner:name==='pc',testUserPermission:()=>true});
+  const mestra={isGM:true,character:null};
+  const atores=[dono('pc'),dono('npc1'),dono('npc2'),{...dono('sem-moeda'),system:{}}];
+  assert.deepEqual(buyerCandidates(atores,{uuid:'Actor.loja'},mestra).map(a=>a.name),['pc'],'1000 NPCs não entram na lista da Mestra');
+  assert.deepEqual(buyerCandidates(atores,{uuid:'Actor.pc'},mestra).map(a=>a.name),[],'o vendedor nunca compra de si mesmo');
+  const propria=dono('minha');
+  assert.ok(buyerCandidates([],{uuid:'Actor.loja'},{isGM:true,character:propria}).includes(propria),'a ficha da própria Mestra continua disponível');
+  const jogador={isGM:false,character:null};
+  const meu=dono('meu');const alheio={...dono('alheio'),testUserPermission:()=>false};
+  assert.deepEqual(buyerCandidates([meu,alheio],{uuid:'Actor.loja'},jogador).map(a=>a.name),['meu']);
+});
+
+test('o usuário do pedido é o remetente do socket, não o que está escrito no pedido',()=>{
+  const users=new Map([['u1',{id:'u1'}],['u2',{id:'u2'}]]);
+  assert.equal(requestUser(users,{user:'u1'},'u1').id,'u1');
+  assert.equal(requestUser(users,{},'u2').id,'u2');
+  assert.throws(()=>requestUser(users,{user:'u1'},'u2'),/remetente diferente/,'jogador u2 não pode agir como u1');
+  assert.throws(()=>requestUser(users,{user:'u1'},undefined),/Remetente desconhecido/);
+  assert.throws(()=>requestUser(users,{},'u9'),/não encontrado/);
 });
