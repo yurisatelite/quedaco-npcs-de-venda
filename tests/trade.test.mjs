@@ -58,3 +58,10 @@ test('o clique no token deixa outros módulos assumirem a abertura da loja (preO
   assert.match(main,/Hooks\.call\(`\$\{ID\}\.preOpen`,actor\)===false\)return/);
   assert.ok(main.indexOf('preOpen')<main.indexOf('openShop(actor);}catch(error)'),'a pergunta vem antes de abrir');
 });
+
+test('a loja abre no personagem do jogador, mesmo com outra ficha aberta a todos',async()=>{
+  const {buyerCandidates:list}=await import('../src/trade.mjs');
+  const ficha=(uuid)=>({uuid,system:{currency:1},hasPlayerOwner:true,testUserPermission:()=>true}),aberta=ficha('Actor.aberta'),minha=ficha('Actor.minha');
+  const out=list([aberta,minha],{uuid:'Actor.loja'},{isGM:false,character:minha});
+  assert.deepEqual(out.map(a=>a.uuid),['Actor.minha','Actor.aberta']);
+});

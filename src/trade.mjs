@@ -93,7 +93,8 @@ export async function transact(merchant,buyer,user,request){
  *  do mundo; sem filtro, a lista traria mais de mil NPCs. Para ela, só entram fichas com dono jogador
  *  (e a própria ficha dela, se tiver). Jogador: as fichas que ele possui. */
 export function buyerCandidates(actors,merchant,user){
-  const list=[...new Map([...(actors??[]),...(user?.character?[user.character]:[])].filter(a=>a?.uuid!==merchant?.uuid&&a?.system?.currency&&a.testUserPermission?.(user,'OWNER')).map(a=>[a.uuid,a])).values()];
+  // o personagem do usuário vem primeiro: é ele que a loja abre selecionado
+  const list=[...new Map([...(user?.character?[user.character]:[]),...(actors??[])].filter(a=>a?.uuid!==merchant?.uuid&&a?.system?.currency&&a.testUserPermission?.(user,'OWNER')).map(a=>[a.uuid,a])).values()];
   return user?.isGM?list.filter(a=>a.hasPlayerOwner||a.uuid===user.character?.uuid):list;
 }
 
